@@ -1,0 +1,140 @@
+/* MERCOPACT release contract: current approved global commercial offer, routes and form safeguards. */
+const fs = require('node:fs');
+const path = require('node:path');
+const root = process.cwd();
+const read = f => fs.readFileSync(path.join(root,f),'utf8');
+const exists = f => fs.existsSync(path.join(root,f));
+let checks = 0;
+const ensure = (pass, why) => { checks++; if (!pass) throw new Error(why); };
+const nested = ['services/index.html','strategic-sourcing/index.html','commercial-intelligence/index.html','opportunities/index.html','managed-export-sales/index.html','opportunity-recovery/index.html','buyer-outreach-sprint/index.html'];
+const pages = [...fs.readdirSync(root).filter(f=>f.endsWith('.html')&&!f.startsWith('route-')&&!['buyer-growth.html','bangladesh-market-entry.html','global-buyer-pilot.html'].includes(f)),...nested];
+const routes = new Map([['/','index.html'],...nested.map(f=>['/'+f.replace('index.html',''),f])]);
+for (const f of fs.readdirSync(root).filter(f=>f.startsWith('route-')&&f.endsWith('.html'))) {
+  const html=read(f), route=html.match(/^permalink:\s*(\S+)/m)?.[1];
+  if(route) routes.set(route,f);
+  const include=html.match(/include_relative\s+(\S+)\s*%}/)?.[1];
+  if(include) ensure(exists(include),f+' has missing include '+include);
+}
+const titles=new Set();
+for(const f of pages) {
+  const html=read(f);
+  ensure((html.match(/<h1(?:\s|>)/gi)||[]).length===1,f+' must have one H1');
+  ensure(html.includes('mercopact-primary-lockup-v7.png'),f+' lost approved brand');
+  ensure(html.includes('id="primary-navigation"')&&html.includes('aria-controls="primary-navigation"'),f+' missing accessible navigation');
+  ensure(html.includes('<footer class="site-footer">'),f+' missing footer');
+  const nav=html.match(/<nav id="primary-navigation"[\s\S]*?<\/nav>/)?.[0]||'';
+  for(const href of ['/services/','/how-we-work/','/research-examples.html','/packages/','/about/']) ensure(nav.includes('href="'+href+'"'),f+' missing navigation '+href);
+  const title=html.match(/<title>([^<]+)<\/title>/i)?.[1]||'';
+  const desc=html.match(/<meta name="description" content="([^"]+)"/i)?.[1]||'';
+  ensure(title.length>8 && title.length<=85,f+' invalid title');
+  ensure(desc.length>25 && desc.length<=200,f+' invalid description');
+  ensure(!titles.has(title.toLowerCase()),f+' duplicate title'); titles.add(title.toLowerCase());
+  const ids=[...html.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);ensure(ids.length===new Set(ids).size,f+' duplicate IDs');
+  for(const m of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
+    const value=m[1];
+    if(/^(https?:|mailto:|tel:|javascript:|data:|\/\/)/i.test(value)) continue;
+    const [url,fragment]=value.split('#'); const local=decodeURIComponent(url.split('?')[0]);
+    if(!local){if(fragment)ensure(ids.includes(fragment),f+' missing anchor '+fragment);continue;}
+    const absolute=local.startsWith('/')?local:'/'+path.posix.normalize(path.posix.join(path.posix.dirname(f),local));
+    const mapped=routes.get(absolute)||absolute.slice(1);
+    ensure(exists(mapped),f+' broken local resource '+value);
+    if(fragment && mapped.endsWith('.html')){const target=read(mapped);const inc=target.match(/include_relative\s+(\S+)\s*%}/)?.[1];ensure((inc?read(inc):target).includes('id="'+fragment+'"'),f+' broken target anchor '+value);}
+  }
+  ensure(!/we keep working at no extra cost|up to 30 more days|fast-start bonus/i.test(html),f+' retains retired guarantee or bonus');
+  ensure(!/Bangladesh|Dhaka/i.test(html),f+' retains origin-specific positioning');
+  ensure(html.includes('href="https://mercopact.com/assets/images/logo/mercopact-tab-32.png"') && html.includes('rel="apple-touch-icon"'),f+' is missing the tab icons');
+  ensure(html.includes('/assets/css/mercopact-brand.css') && /name="theme-color" content="#0b1f33"/i.test(html),f+' is missing the shared brand styles or navy theme color');
+  ensure(html.includes('mercopact-og-1200x630.png'),f+' is missing the branded social preview');
+  ensure(!/<video\b|data-trade-globe|trade-globe\.js/i.test(html),f+' contains video or the retired globe');
+  ensure(!/clarity\.ms|formsubmit\.co/i.test(html),f+' loads a retired provider');
+  ensure(!/href="mailto:/i.test(html),f+' advertises unverified mailbox');
+}
+for (const [file, target] of [['buyer-growth.html','/contact/'],['bangladesh-market-entry.html','/international-markets/']]) {
+  const html = read(file);
+  ensure(html.includes('noindex') && html.includes('location.replace("' + target + '"') && html.includes('href="' + target + '"'),file+' has no working redirect');
+}
+const legacyPilot = read('global-buyer-pilot.html');
+ensure(legacyPilot.includes('noindex') && legacyPilot.includes('url=/packages/#pilot') && legacyPilot.includes('location.replace("/packages/"+location.search+"#pilot")') && read('route-global-buyer-pilot.html').includes('include_relative global-buyer-pilot.html'), 'Both old Pilot URLs must lead to the current Pilot');
+const home=read('index.html'), brief=read('buyer-development.html'), sprint=read('buyer-outreach-sprint/index.html'), managed=read('managed-export-sales/index.html'), pricing=read('packages.html'), contact=read('contact.html'), terms=read('terms.html'), form=read('assets/js/forms.js');
+ensure(home.replace(/<[^>]+>/g,'').includes('Find overseas buyers worth approaching.'),'Global hero missing');
+ensure(home.includes('href="/packages/#pilot"') && home.includes('href="/research-examples.html"'),'Primary journey missing');
+for (const [name, fee, page, scope] of [
+  ['Buyer Development Brief','$600',brief,'12 researched buyer accounts'],
+  ['Managed Buyer Development','$3,000',managed,'Up to 25 approved outreach or follow-up actions']
+]) {
+  for (const [label, html] of [['home',home],['pricing',pricing],['terms',terms],['service detail',page]]) ensure(html.includes(name) && html.replace(/<[^>]+>/g,'').includes(fee),label+' offer mismatch: '+name);
+  ensure(page.includes(scope),'Missing scope: '+name);
+}
+for (const [label, html] of [['home',home],['pricing',pricing],['terms',terms],['enquiry',contact]]) {
+  ensure(html.includes('Buyer Development Pilot') && html.includes('$3,000'),label+' missing fixed-price Pilot');
+}
+ensure(pricing.includes('fixed project fee') && pricing.includes('id="pilot"') && pricing.includes('id="buyer-questions"'),'Pilot price or pricing anchors missing');
+const pilotExample = pricing.match(/<article[^>]+id="pilot-example"[\s\S]*?<\/article>/)?.[0] || '';
+ensure(pilotExample.includes('id="pilot-example-label">Fictional Pilot example</p>') && pilotExample.includes('aria-labelledby="pilot-example-label pilot-example-title"'), 'The fictional Pilot must carry its label with the example');
+ensure(read('research-examples.html').includes('href="/packages/#pilot-example">see how a fictional Pilot'), 'The research link must identify the fictional Pilot');
+for (const [label, html] of [['pricing',pricing],['terms',terms],['enquiry',contact]]) {
+  ensure((html.match(/\$1,500/g)||[]).length===2,label+' Pilot split payment mismatch');
+}
+const outreachOption=pricing.match(/<details[^>]+id="outreach-sprint"[\s\S]*?<\/details>/)?.[0] || '';
+ensure(outreachOption.includes('Buyer Outreach Sprint') && outreachOption.includes('$1,800') && sprint.includes('$1,800'),'Existing Sprint scope mismatch');
+ensure(outreachOption.includes('$2,400 for the Brief plus Sprint') && outreachOption.includes('researches 20 to select the best 12'),'Pilot comparison must explain the added scope');
+const quoteSection=pricing.match(/<section[^>]+id="quote-follow-up"[\s\S]*?<\/section>/)?.[0] || '';
+for(const detail of ['Export Quote &amp; Sample Sprint','10 open','10 business days','fixed fee','data-enquiry-package="quote-follow-up"','Fictional example']) ensure(quoteSection.includes(detail),'Quote Sprint detail missing: '+detail);
+ensure(quoteSection.includes('$1,250 USD') && quoteSection.includes('up to six approved follow-ups'), 'Quote Sprint price or follow-up scope missing');
+for (const html of [home, pricing, contact, terms, read('opportunity-recovery/index.html')]) ensure(html.includes('$1,250'), 'Quote Sprint price differs across pages');
+ensure(pages.every(page => !read(page).includes('$9,000')), 'The optional combined scope belongs in individual proposals');
+ensure(pricing.includes('id="managed-continuation"') && pricing.includes('$3,000 USD per month'), 'Managed continuation and its monthly rate must be visible');
+for (const [label, html] of [['home',home],['pricing',pricing],['terms',terms],['enquiry',contact]]) {
+  ensure(/20(?:-account| ranked| buyer)/.test(html) && html.includes('eight reserve'),label+' missing Pilot account scope');
+}
+
+ensure(sprint.includes('$900 at kickoff') && sprint.includes('day-seven milestone'),'Sprint milestone mismatch');
+ensure(terms.includes('the agreement applies'),'Signed agreement boundary missing');
+for(const report of ['sample-market-access.html','sample-uae-packaging.html','sample-ireland-folding-cartons.html','sample-eu-us-jute-bags.html','sample-eu-garments-knitwear.html','sample-eu-uk-leather-footwear.html'])ensure(read('research-examples.html').includes('href="/'+report+'"'),'Research hub missing '+report);
+const irelandRegister = read('assets/examples/mercopact-ireland-carton-register.csv');
+ensure(/innov8 LABS/.test(irelandRegister) && /Dollard Packaging/.test(irelandRegister), 'Ireland proof needs a hold account and an excluded account');
+ensure(exists('assets/examples/mercopact-recovery-example.csv'),'Recovery example missing');
+ensure(read('about.html').includes('<h1>Across Markets. With Confidence.</h1>') && read('about.html').includes('mercopact-emblem.webp'),'About is missing the original brand promise or emblem');
+ensure(read('about.html').includes('href="https://www.linkedin.com/in/injamhaq/"'),'Founder LinkedIn missing');
+const manifest = JSON.parse(read('site.webmanifest'));
+for (const icon of manifest.icons) ensure(exists(icon.src.replace(/^\//,'')),'Manifest icon missing '+icon.src);
+const handoff = read('assets/examples/mercopact-pilot-handoff-example.csv');
+ensure(handoff.trim().split(/\r?\n/).length===3 && handoff.includes('Outreach approval,Latest response,Example owner,Next action,Due'),'Pilot handoff sample fields missing');
+const csv = read('assets/examples/mercopact-account-register-example.csv');
+ensure(csv.trim().split(/\r?\n/).length===3 && /JuteBag.*https:\/\/www\.jutebag/.test(csv) && /Jutexpo.*https:\/\/www\.jutexpo/.test(csv),'Sample account register does not match the preview');
+ensure(!/fetch\s*\(|XMLHttpRequest|sendBeacon|formsubmit/i.test(form),'Draft preparation must not transmit data');
+ensure(contact.includes('data-prepare disabled') && contact.includes('<noscript>') && contact.includes('https://wa.me/'),'No-JS contact fallback missing');
+ensure(!/<form[^>]+(?:action|method)=/i.test(contact),'Contact form must have no submission endpoint');
+for(const id of ['name','company','website','product','market','package'])ensure(contact.includes('id="'+id+'"'),'Enquiry field missing: '+id);
+for(const [slug,label] of [['brief','Buyer Development Brief'],['development-pilot','Buyer Development Pilot'],['outreach-sprint','Buyer Outreach Sprint'],['ongoing','Managed Buyer Development'],['quote-follow-up','Export Quote &amp; Sample Sprint'],['recovery','Export Quote &amp; Sample Sprint'],['specialist','Specialist project']]) {
+  ensure(form.includes(slug) && contact.includes('<option>'+label+'</option>'),'Offer preselection mismatch '+slug);
+}
+const sitemap=read('sitemap.xml'),urls=[...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m=>m[1]);
+const pageLinks = new Map();
+for (const url of urls) {
+  const pathname = new URL(url).pathname;
+  const file = routes.get(pathname) || pathname.slice(1);
+  const source = read(file);
+  const included = source.match(/include_relative\s+(\S+)\s*%}/)?.[1];
+  const html = included ? read(included) : source;
+  const links = Array.from(html.matchAll(/<a\b[^>]*?\shref="([^"]+)"/gi), match => new URL(match[1], url));
+  pageLinks.set(pathname, links.filter(link => link.origin === 'https://mercopact.com').map(link => link.pathname));
+}
+const reachable = new Set(['/']);
+for (const pathname of reachable) {
+  for (const target of pageLinks.get(pathname) || []) {
+    if (pageLinks.has(target)) reachable.add(target);
+  }
+}
+for (const pathname of pageLinks.keys()) ensure(reachable.has(pathname), 'No visitor link from the homepage to '+pathname);
+ensure(urls.length===27,'Offer release must preserve 27 sitemap routes');
+ensure(!urls.some(url => url.includes('global-buyer-pilot') || url.includes('sample-india-packaging')), 'Sitemap must omit migrated or archived URLs');
+ensure(urls.length===new Set(urls).size,'Duplicate sitemap URLs');
+for(const url of urls){const u=new URL(url);ensure(u.hostname==='mercopact.com','Foreign sitemap domain');const mapped = routes.get(u.pathname)||u.pathname.slice(1); ensure(exists(mapped),'Missing sitemap page '+u.pathname);const wrapper=read(mapped); const include=wrapper.match(/include_relative\s+(\S+)/)?.[1];ensure((include?read(include):wrapper).includes('rel="canonical" href="'+url+'"'),'Canonical mismatch '+u.pathname);}
+for(const page of nested)ensure(urls.includes('https://mercopact.com/'+page.replace('index.html','')),'Missing nested sitemap '+page);
+ensure((sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g)||[]).length===urls.length,'Invalid lastmod values');
+const config=read('_config.yml');for(const excluded of ['operations','audits','mercopact-logo-layout-perfect','scripts','README.md','QA-REPORT.md','qa-browser.json','qa-static.json'])ensure(config.includes('  - '+excluded+'\n'),'Internal files must remain excluded: '+excluded);
+ensure(!config.includes('include:'),'Unexpected publication override');
+ensure(read('404.html').includes('noindex,follow'),'404 must not be indexed');
+ensure(!read('assets/css/responsive.css').includes('top:calc(100% + 339px)'),'Brittle mobile CTA offset');
+console.log('MERCOPACT trust-integrity checks passed:',checks);
